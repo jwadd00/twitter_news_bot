@@ -1,6 +1,9 @@
-streamlit==1.36.0
-tweepy==4.14.0
-googlenews==1.6.15
-newspaper3k==0.2.8
-google-generativeai==0.7.2
-lxml_html_clean==0.2.0
+streamlit==1.67.0
+tweepy==4.17.0
+openai==2.54.0
+requests==2.34.2
+feedparser==6.0.14
+trafilatura==2.4.0
+twitter-text-parser==3.0.0
+# twitter-text-parser 3.0 loads emoji data through pkg_resources.
+setuptools==80.10.2
