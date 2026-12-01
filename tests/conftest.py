@@ -4,11 +4,13 @@ import httpx
 import pytest
 import requests
 
+import bot
 from config import TWITTER_KEYS
 
 
 @pytest.fixture(autouse=True)
 def isolate_environment(monkeypatch):
+    bot.resolve_article_url.cache_clear()
     for name in (
         *TWITTER_KEYS,
         "TWITTER_NEWS_APP_PASSWORD",

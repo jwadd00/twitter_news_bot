@@ -3,6 +3,7 @@ tweepy==4.17.0
 openai==2.54.0
 requests==2.34.2
 feedparser==6.0.14
+googlenewsdecoder==0.2.2
 trafilatura==2.4.0
 twitter-text-parser==3.0.0
 # twitter-text-parser 3.0 loads emoji data through pkg_resources.

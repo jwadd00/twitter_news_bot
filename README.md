@@ -71,11 +71,19 @@ also appear as specific messages in the app, without displaying your credentials
 
 1. Enter a topic, persona/style, and bot title.
 2. Optionally paste article text to skip news search. Otherwise, the app searches
-   Google News RSS for the last seven days and tries up to three articles.
-3. Click **Generate Preview**. If the publisher cannot be read or Google serves
-   a landing page, the app clearly labels the result as based only on the headline.
+   Google News RSS for the last seven days and tries up to five articles, preferring
+   different publishers. Encoded Google News links are resolved to the original
+   publisher URLs before article extraction.
+3. Click **Generate Preview**. If none of those articles can be read, the app
+   labels the result as based only on the headline and explains why its source
+   could not be read (for example, publisher access restrictions or a timeout).
    Paste the article for a draft based on its full text. At most 16,000 characters
    of article text are sent to OpenAI.
+
+   Link resolution uses [googlenewsdecoder](https://github.com/SSujitX/google-news-url-decoder).
+   Successfully resolved links are cached in memory. Google's decoding endpoint
+   is unofficial and may change or rate-limit requests; publisher paywalls and
+   access restrictions are not bypassed.
 4. Review the source and edit the post. Its signature is included in X's
    280-weighted-character limit, including URL and emoji rules. Oversized generated
    drafts are rewritten up to twice; edited drafts must pass validation to publish.

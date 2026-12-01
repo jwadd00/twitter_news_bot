@@ -104,8 +104,11 @@ def main(default_comprehensive: bool = False):
         st.link_button("Read source article", draft.article.url)
     if draft.article.headline_only:
         st.warning(
-            "The full article was unavailable. This draft is based only on the headline. Paste article text for more context."
+            f"{draft.article.unavailable_reason or 'The full article was unavailable.'} "
+            "This draft is based only on the headline. Paste article text for more context."
         )
+    elif draft.article.text:
+        st.caption("This draft uses the article text.")
     if draft.comprehensive:
         with st.expander("Comprehensive commentary", expanded=True):
             st.write(draft.comprehensive)

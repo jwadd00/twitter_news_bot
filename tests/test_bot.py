@@ -124,19 +124,29 @@ def test_extract_full_article(monkeypatch):
 
 def test_google_landing_page_is_not_article(monkeypatch):
     monkeypatch.setattr(
+        bot,
+        "gnewsdecoder",
+        Mock(return_value={"success": True, "decoded_url": "https://example.com/story"}),
+    )
+    monkeypatch.setattr(
         bot.requests, "get", Mock(return_value=response(url="https://news.google.com/articles/id"))
     )
     extract = Mock()
     monkeypatch.setattr(bot.trafilatura, "extract", extract)
     source = NewsArticle("Headline", "https://news.google.com/articles/id", headline_only=True)
-    assert bot.read_article(source) == source
+    result = bot.read_article(source)
+    assert result.headline_only
+    assert "Google landing page" in result.unavailable_reason
     extract.assert_not_called()
 
 
 def test_unreadable_article_falls_back_to_headline(monkeypatch):
     monkeypatch.setattr(bot.requests, "get", Mock(side_effect=requests.Timeout))
     source = NewsArticle("Headline", "https://example.com", headline_only=True)
-    assert bot.read_article(source) == source
+    result = bot.read_article(source)
+    assert result.headline_only
+    assert result.url == source.url
+    assert "too long" in result.unavailable_reason
 
 
 def test_try_another_article_before_falling_back(monkeypatch):

@@ -152,3 +152,22 @@ def test_missing_openai_key_disables_generation(monkeypatch):
     app.run()
     assert not app.exception
     assert button(app, "Generate Preview").disabled
+
+
+@pytest.mark.parametrize("headline_only", [True, False])
+def test_source_reading_status_is_visible(monkeypatch, headline_only):
+    article = NewsArticle(
+        "Headline",
+        "https://example.com/story",
+        text="" if headline_only else "Extracted source text",
+        headline_only=headline_only,
+        unavailable_reason="The publisher restricted access (HTTP 402)." if headline_only else "",
+    )
+    monkeypatch.setattr(ui, "generate_draft", Mock(return_value=Draft("Short post", article)))
+    app = login(monkeypatch)
+    generate(app)
+    if headline_only:
+        assert any("HTTP 402" in item.value for item in app.warning)
+    else:
+        assert not app.warning
+        assert any("uses the article text" in item.value for item in app.caption)

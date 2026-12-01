@@ -4,21 +4,24 @@ import json
 import random
 import unicodedata
 from dataclasses import dataclass, replace
-from functools import partial
+from functools import lru_cache, partial
 from html import unescape
 from urllib.parse import parse_qs, urlsplit
 
 import feedparser
+import httpx
 import openai
 import requests
 import trafilatura
 import tweepy
+from googlenewsdecoder import gnewsdecoder
 from twitter_text import parse_tweet
 
 from config import Settings
 
 MAX_TWEET_LENGTH = 280
 MAX_ARTICLE_CHARS = 16000
+MAX_ARTICLE_ATTEMPTS = 5
 NEWS_URL = "https://news.google.com/rss/search"
 HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; NewsPreviewBot/1.0)"}
 
@@ -38,6 +41,7 @@ class NewsArticle:
     text: str = ""
     source: str = ""
     headline_only: bool = False
+    unavailable_reason: str = ""
 
 
 @dataclass(frozen=True)
@@ -105,14 +109,47 @@ def search_news(topic: str) -> list[NewsArticle]:
     return articles
 
 
+def is_google_page(url: str) -> bool:
+    hostname = urlsplit(url).hostname or ""
+    return hostname == "google.com" or hostname.endswith(".google.com")
+
+
+@lru_cache(maxsize=256)
+def resolve_article_url(url: str) -> str:
+    """Resolve RSS wrapper links before downloading the publisher's HTML.
+
+    Google serves a JavaScript redirect page, not an HTTP redirect to the source.
+    Cache successful resolutions only; raised failures can be retried later.
+    """
+    url = clean_article_url(url)
+    if not url:
+        raise BotError("The article link is missing or invalid.")
+    if urlsplit(url).hostname != "news.google.com":
+        return url
+    try:
+        result = gnewsdecoder(url, timeout=10)
+    except (httpx.HTTPError, ValueError) as exc:
+        raise BotError("The Google News link could not be resolved. Try again later.") from exc
+    decoded = clean_article_url(result.get("decoded_url")) if result.get("success") else ""
+    if not decoded or is_google_page(decoded):
+        raise BotError("Google News did not provide a usable publisher link. Try again later.")
+    return decoded
+
+
 def read_article(article: NewsArticle) -> NewsArticle:
-    """Use full text when available; never mistake a Google landing page for news."""
+    """Resolve the source, extract its text, and retain the reason for a failure."""
+    article = replace(article, text="", headline_only=True, unavailable_reason="")
+    try:
+        article = replace(article, url=resolve_article_url(article.url))
+    except BotError as exc:
+        return replace(article, unavailable_reason=str(exc))
     try:
         response = requests.get(article.url, headers=HEADERS, timeout=15)
         response.raise_for_status()
-        hostname = urlsplit(response.url).hostname or ""
-        if hostname == "google.com" or hostname.endswith(".google.com"):
-            return article
+        if is_google_page(response.url):
+            return replace(
+                article, unavailable_reason="The publisher link led back to a Google landing page."
+            )
         text = trafilatura.extract(response.text, include_comments=False, include_tables=False)
         if text and len(text.strip()) >= 100:
             return replace(
@@ -121,19 +158,47 @@ def read_article(article: NewsArticle) -> NewsArticle:
                 text=text.strip()[:MAX_ARTICLE_CHARS],
                 headline_only=False,
             )
-    except (requests.RequestException, ValueError):
-        pass
-    return article
+    except requests.HTTPError as exc:
+        status = exc.response.status_code if exc.response is not None else "error"
+        if status in {401, 402, 403}:
+            reason = f"The publisher restricted access to this article (HTTP {status})."
+        elif status == 429:
+            reason = "The publisher is rate-limiting article requests (HTTP 429). Try again later."
+        else:
+            reason = f"The publisher could not serve this article (HTTP {status})."
+        return replace(article, unavailable_reason=reason)
+    except requests.Timeout:
+        return replace(article, unavailable_reason="The publisher took too long to respond.")
+    except requests.RequestException:
+        return replace(article, unavailable_reason="Could not connect to the publisher.")
+    except ValueError:
+        return replace(article, unavailable_reason="The publisher's page could not be parsed.")
+    return replace(
+        article, unavailable_reason="No readable article text was found on the publisher's page."
+    )
 
 
 def find_article(topic: str) -> NewsArticle:
     candidates = search_news(topic)
     random.shuffle(candidates)
-    for candidate in candidates[:3]:
+    # Try different publishers first instead of repeatedly hitting one blocked site.
+    preferred, remaining, sources = [], [], set()
+    for candidate in candidates:
+        source = candidate.source.casefold().strip() or candidate.url
+        if source in sources:
+            remaining.append(candidate)
+        else:
+            sources.add(source)
+            preferred.append(candidate)
+    fallback = candidates[0]
+    for index, candidate in enumerate((preferred + remaining)[:MAX_ARTICLE_ATTEMPTS]):
         article = read_article(candidate)
         if not article.headline_only:
             return article
-    return candidates[0]
+        if index == 0:
+            fallback = article
+    # Preserve the resolved URL and failure reason for the selected fallback.
+    return fallback
 
 
 def normalize_tweet(text: str) -> str:
